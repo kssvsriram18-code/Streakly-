@@ -1,0 +1,112 @@
+const $=s=>document.querySelector(s),KEY='streakly:v1',pad=n=>String(n).padStart(2,'0'),dk=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S={};try{S=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+S.goals=S.goals||{wake:'06:00',water:8,cal:2200,pro:100};S.days=S.days||{};
+S.ch=S.ch||{tasks:['Wake up on time','30 min workout','Drink 8 glasses of water'],start:dk(new Date()),done:{}};
+S.mp=S.mp||{tasks:['Workout 4 times a week','Hit protein goal','Drink 8 glasses of water'],start:dk(new Date()),done:{}};
+const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+S.wp=S.wp||{1:{t:'Chest + Triceps',x:['Bench press','Incline dumbbell press','Pushups','Triceps dips']},2:{t:'Back + Biceps',x:['Pull-ups','Rows','Lat pulldown','Biceps curls']},3:{t:'Legs',x:['Squats','Lunges','Leg press','Calf raises']},4:{t:'Shoulders + Abs',x:['Shoulder press','Lateral raises','Plank','Crunches']},5:{t:'Full body',x:['Deadlifts','Pushups','Squats','Pull-ups']},6:{t:'Cardio',x:['Running 30 min','Cycling','Skipping']},0:{t:'Rest',x:[]}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let cur=dk(new Date()),tab='today',rt,rmon=cur.slice(0,7),ryr=new Date().getFullYear();
+const EMPTY={wake:'',water:0,wo:[],food:[]},getD=k=>S.days[k]||EMPTY,day=k=>S.days[k]||(S.days[k]={wake:'',water:0,wo:[],food:[]});
+const mins=t=>{const[a,b]=t.split(':');return +a*60+ +b};
+const woC=d=>d.wo.length+Object.values(d.pd||{}).filter(Boolean).length;
+const tot=d=>d.food.reduce((a,f)=>({c:a.c+f.c,p:a.p+f.p,k:a.k+f.k}),{c:0,p:0,k:0});
+function score(d){if(!d)return 0;let s=0;if(d.wake)s+=d.wake<=S.goals.wake?25:10;s+=Math.min(1,d.water/S.goals.water)*25;if(woC(d))s+=25;s+=Math.min(1,tot(d).p/S.goals.pro)*25;return Math.round(s)}
+const done=d=>score(d)>=75,dbt=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+function streaks(){const ks=Object.keys(S.days).filter(k=>done(S.days[k])).sort();let best=0,run=0,p=null;for(const k of ks){run=p&&dbt(p,k)==1?run+1:1;best=Math.max(best,run);p=k}
+let c=0,d=new Date();if(!done(S.days[dk(d)]))d.setDate(d.getDate()-1);while(done(S.days[dk(d)])){c++;d.setDate(d.getDate()-1)}return{c,best}}
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3000)}
+const bar=(v,m)=>`<div class="bar"><i style="width:${Math.min(100,m?v/m*100:0)}%"></i></div>`;
+function lastDays(n){const o=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);o.push(dk(d))}return o}
+
+function rToday(){const d=getD(cur),sc=score(d),st=streaks(),G=S.goals;let wk='';
+if(d.wake){const df=mins(d.wake)-mins(G.wake);wk=df<=0?'On time. Nice start.':df+' min after your target.'}
+$('#v-today').innerHTML=`<div class="card hero"><div class="ring"><svg viewBox="0 0 120 120"><circle class="rb" cx="60" cy="60" r="52"/><circle class="rf" cx="60" cy="60" r="52" style="stroke-dashoffset:${327*(1-sc/100)}"/></svg><b>${sc}%</b></div>
+<div><div class="big">${st.c}</div><div>day streak</div><div class="mut">Best: ${st.best} days</div><div class="mut">${done(d)?'This day counts for your streak.':'Reach 75% to count this day.'}</div></div></div>
+<div class="row"><label>Date <input type="date" value="${cur}" max="${dk(new Date())}" onchange="cur=this.value||cur;render()"></label></div>
+<div class="card"><h3>Wake-up</h3><div class="row"><input type="time" id="wk" value="${d.wake}"><button class="btn" onclick="setWake()">Save time</button><span class="mut">Target ${G.wake}</span></div><div class="mut">${wk}</div></div>
+<div class="card"><h3>Water: ${d.water} of ${G.water} glasses</h3><div class="row">${Array.from({length:G.water},(_,i)=>`<button class="gl ${i<d.water?'on':''}" aria-label="Glass ${i+1}" onclick="setW(${i+1})">💧</button>`).join('')}</div>
+<div class="row" style="margin-top:10px"><label class="mut">Remind me <select id="rm" onchange="remind()"><option value="0">Off</option><option value="30">every 30 min</option><option value="60">every hour</option><option value="90">every 90 min</option></select></label><span class="mut">Works while this tab is open.</span></div></div>
+<div class="card"><h3>Workout</h3><div class="row" style="justify-content:space-between"><span>${woC(d)?woC(d)+' done for this day':'Nothing done yet'}</span><button class="btn g" onclick="tab='wo';render()">Open Workout tab</button></div></div>
+<details class="card"><summary><b>My daily goals</b></summary><div class="row" style="margin-top:10px"><label>Wake by <input type="time" value="${G.wake}" onchange="goal('wake',this.value)"></label><label>Water glasses <input type="number" min="1" max="20" value="${G.water}" onchange="goal('water',+this.value)"></label><label>Calories <input type="number" value="${G.cal}" onchange="goal('cal',+this.value)"></label><label>Protein g <input type="number" value="${G.pro}" onchange="goal('pro',+this.value)"></label></div></details>
+<div class="card"><h3>Reset this day</h3><div class="mut">Clears wake-up, water, workouts and food for ${cur}.</div><button class="btn g" id="rb" style="margin-top:8px" onclick="resetDay()">Reset this day</button></div>`}
+let rc=0;function resetDay(){const b=$('#rb');if(!rc){rc=1;b.textContent='Tap again to confirm';b.style.color='#FF6B6B';setTimeout(()=>{rc=0;const x=$('#rb');if(x){x.textContent='Reset this day';x.style.color=''}},4000);return}rc=0;delete S.days[cur];save();render();toast('Day reset')}
+const goal=(k,v)=>{if(v){S.goals[k]=v;save();render()}};
+function setWake(){const v=$('#wk').value;if(!v)return;day(cur).wake=v;save();render()}
+function setW(n){const d=day(cur);d.water=d.water===n?n-1:n;save();render()}
+function addWo(){const n=$('#wn').value.trim(),m=+$('#wm').value;if(!n||!m)return toast('Enter workout name and minutes');day(cur).wo.push({n,m});save();render()}
+function delWo(i){day(cur).wo.splice(i,1);save();render()}
+function remind(){clearInterval(rt);const m=+$('#rm').value;if(!m)return toast('Reminders off');try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(e){}
+rt=setInterval(()=>{toast('Time to drink water 💧');try{if(Notification.permission==='granted')new Notification('Streakly',{body:'Time to drink water'})}catch(e){}},m*6e4);toast('Reminder set for every '+m+' min')}
+
+let ed=-1;
+function rWo(){const d=getD(cur),tm=d.wo.reduce((a,w)=>a+w.m,0),w=lastDays(7),mn=w.map(k=>getD(k).wo.reduce((a,x)=>a+x.m,0)),mx=Math.max(60,...mn),wd=new Date(cur).getUTCDay(),P=S.wp[wd]||{t:'',x:[]},pd=d.pd||{};
+$('#v-wo').innerHTML=`<div class="row"><label>Date <input type="date" value="${cur}" max="${dk(new Date())}" onchange="cur=this.value||cur;render()"></label></div>
+<div class="card"><h3>${WD[wd]}: ${esc(P.t||'No plan')}</h3>${P.x.length?P.x.map((e,i)=>`<label class="li"><span>${esc(e)}</span><input type="checkbox" style="width:22px;height:22px;accent-color:var(--acc)" aria-label="${esc(e)}" ${pd[i]?'checked':''} onchange="tickP(${i},this.checked)"></label>`).join(''):'<div class="mut">Rest day. Nothing planned.</div>'}</div>
+<div class="card"><h3>Extra workout</h3><div class="row"><input id="wn" placeholder="Pushups, run, yoga" style="flex:1;min-width:160px" onkeydown="if(event.key=='Enter')$('#wm').focus()"><input id="wm" type="number" placeholder="min" min="1" onkeydown="if(event.key=='Enter')addWo()"><button class="btn" onclick="addWo()">Add</button></div>${d.wo.map((x,i)=>`<div class="li"><span>${esc(x.n)}, ${x.m} min</span><button class="x" aria-label="Remove" onclick="delWo(${i})">×</button></div>`).join('')}</div>
+<div class="card grid2"><div class="st"><b>${woC(d)}</b><span class="mut">Done on ${cur}</span></div><div class="st"><b>${tm} min</b><span class="mut">Extra workout time</span></div></div>
+<div class="card"><h3>Last 7 days (extra workout minutes)</h3><div class="wk">${w.map((k,i)=>`<div><i style="height:${mn[i]/mx*100}px"></i>${mn[i]}m<br>${new Date(k).toLocaleDateString('en',{weekday:'short',timeZone:'UTC'})}</div>`).join('')}</div></div>
+<div class="card"><h3>My weekly plan</h3><div class="mut">Set what you do on each day. One exercise per line.</div>${[1,2,3,4,5,6,0].map(n=>{const p=S.wp[n]||{t:'',x:[]};return `<details style="margin-top:8px" ${n==wd||n==ed?'open':''}><summary><b>${WD[n]}</b> ${esc(p.t)}</summary><input value="${esc(p.t)}" placeholder="Title, e.g. Chest + Triceps" style="width:100%;margin:8px 0" onchange="setPlan(${n},'t',this.value)"><textarea placeholder="One exercise per line" onchange="setPlan(${n},'x',this.value)">${esc(p.x.join('\n'))}</textarea></details>`}).join('')}</div>`}
+function tickP(i,v){const d=day(cur);d.pd=d.pd||{};d.pd[i]=v;save();render()}
+function setPlan(n,k,v){const p=S.wp[n]||(S.wp[n]={t:'',x:[]});if(k=='t')p.t=v.trim();else p.x=v.split('\n').map(x=>x.trim()).filter(Boolean);ed=n;save();render()}
+function rFood(){const d=getD(cur),t=tot(d),G=S.goals;
+$('#v-food').innerHTML=`<div class="card"><h3>What did you eat?</h3><div class="row"><input id="ft" placeholder="e.g. 3 idli, 40 g Yoga Bar oats, 200 ml milk" autocomplete="off" style="flex:1;min-width:200px" onkeydown="if(event.key=='Enter')addT()"><button class="btn" id="fb" onclick="addT()">Add</button></div><div id="pv" class="mut" style="margin-top:6px">Write the food with quantity. Kcal, protein and carbs are filled in for you.</div></div>
+<div class="card"><h3>Totals for ${cur}</h3>Calories: ${Math.round(t.c)} of ${G.cal} kcal${bar(t.c,G.cal)}Protein: ${Math.round(t.p)} of ${G.pro} g${bar(t.p,G.pro)}<div class="st"><b>${Math.round(t.k)} g</b><span class="mut">Carbs</span></div></div>
+<div class="card"><h3>Eaten</h3>${d.food.length?d.food.map((f,i)=>`<div class="li"><span>${esc(f.n)}<br><span class="mut">${Math.round(f.c)} kcal, ${Math.round(f.p)} g protein, ${Math.round(f.k)} g carbs</span></span><button class="x" aria-label="Remove" onclick="delF(${i})">×</button></div>`).join(''):'<div class="mut">Nothing logged yet.</div>'}</div>`}
+const FOODS=`Idli|piece|30|130|4|26;Plain dosa|piece|85|168|4|29;Masala dosa|piece|150|175|4|25;Cooked rice|cup|160|130|2.7|28;Brown rice cooked|cup|160|112|2.6|23;Chapati|piece|40|297|10|46;Jowar roti|piece|40|330|10|70;Paratha|piece|80|326|7|45;Puri|piece|30|350|7|40;Upma|cup|200|125|3|19;Poha|cup|150|130|2.5|26;Pongal|cup|200|130|3|22;Ragi mudde|ball|150|100|2.5|21;Sambar|katori|150|60|3|9;Rasam|katori|150|25|1|4;Dal|katori|150|100|6|14;Rajma curry|katori|150|120|6|18;Chole|katori|150|150|7|22;Chicken curry|katori|150|165|20|4;Chicken breast cooked|piece|120|165|31|0;Tandoori chicken|piece|100|165|25|3;Chicken biryani|plate|300|160|8|20;Veg biryani|plate|300|140|3.5|22;Mutton curry|katori|150|200|17|4;Fish curry|katori|150|130|16|3;Fried fish|piece|80|220|20|8;Boiled egg|piece|50|155|13|1;Omelette|piece|60|190|11|1;Egg curry|katori|150|140|9|5;Paneer|g||265|18|3;Paneer curry|katori|150|200|9|6;Curd|cup|150|60|3.5|5;Milk|glass|250|65|3.4|5;Buttermilk|glass|200|40|2|5;Lassi|glass|250|100|3|15;Tea with milk and sugar|cup|150|45|1.2|7;Coffee with milk and sugar|cup|150|45|1.5|6;Coconut water|glass|240|19|.7|3.7;Banana|piece|120|89|1.1|23;Apple|piece|180|52|.3|14;Mango|piece|200|60|.8|15;Orange|piece|130|47|.9|12;Papaya|cup|150|43|.5|11;Watermelon|cup|150|30|.6|8;Grapes|cup|150|69|.7|18;Pomegranate|cup|150|83|1.7|19;Peanuts|handful|30|567|26|16;Almonds|handful|30|579|21|22;Cashews|handful|30|553|18|30;Oats dry plain|bowl|40|389|17|66;Yoga Bar High Protein Oats|g||354|26|52;Yoga Bar Plain Rolled Oats|g||370|13|60;Whey protein|scoop|30|400|80|10;Soya chunks dry|handful|30|345|52|33;Moong sprouts|bowl|100|30|3|6;Boiled chickpeas|bowl|100|164|9|27;Tofu|g||76|8|2;Potato boiled|piece|150|87|1.9|20;Sweet potato boiled|piece|150|90|1.6|21;Aloo curry|katori|150|100|2|13;Mixed veg curry|katori|150|80|2.5|9;Brinjal curry|katori|150|90|2|8;Boiled corn|cup|150|96|3.4|21;Salad|bowl|100|20|1|4;Bread white|slice|25|265|9|49;Brown bread|slice|28|250|10|43;Peanut butter|tbsp|16|590|25|20;Ghee|tsp|5|900|0|0;Butter|tsp|5|717|1|0;Cooking oil|tbsp|14|884|0|0;Sugar|tsp|4|387|0|100;Samosa|piece|60|262|4|30;Medu vada|piece|40|270|9|26;Gulab jamun|piece|40|375|5|55;Biscuits|piece|8|450|7|75;Ice cream|scoop|66|207|3.5|24;Chocolate|square|10|546|5|60;Cornflakes|bowl|30|357|8|84;Noodles cooked|plate|200|138|4.5|25;Fried rice|plate|250|163|4|26;Pasta cooked|plate|200|158|6|31;Pizza|slice|100|266|11|33;Burger|piece|150|255|13|28;French fries|serving|100|312|3.4|41;Cold drink|glass|250|42|0|10.6`.split(';').map(r=>{const a=r.split('|');return{n:a[0],u:a[1]=='g'?'':a[1],g:+a[2]||0,c:+a[3],p:+a[4],k:+a[5]}});
+const norm=s=>s.toLowerCase().replace(/[^a-z ]/g,' ').split(/\s+/).filter(Boolean).map(w=>w.length>3&&w.endsWith('s')?w.slice(0,-1):w);
+const ALIAS=Object.fromEntries(Object.entries({roti:'chapati',phulka:'chapati',chapathi:'chapati',dahi:'curd',yogurt:'curd',tea:'tea with milk and sugar',chai:'tea with milk and sugar',coffee:'coffee with milk and sugar',whey:'whey protein',oats:'oats dry plain',rice:'cooked rice',dosa:'plain dosa',biryani:'chicken biryani',egg:'boiled egg',chicken:'chicken curry',fish:'fish curry',mutton:'mutton curry',noodles:'noodles cooked',pasta:'pasta cooked',coke:'cold drink',pepsi:'cold drink',potato:'potato boiled',bread:'bread white'}).map(([k,v])=>[norm(k).join(' '),v]));
+const UN='g|gm|gms|gram|grams|kg|ml|l|ltr|litre|liter|cup|cups|katori|katoris|bowl|bowls|glass|glasses|piece|pieces|pcs|pc|slice|slices|scoop|scoops|tbsp|tsp|plate|plates|handful|serving|servings|nos';
+const WU=['g','gm','gms','gram','grams','kg','ml','l','ltr','litre','liter'],NUMW={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,half:.5};
+function parsePart(s){s=s.toLowerCase().trim();let q=null,u='',name=s,m=s.match(new RegExp('^(\\d+(?:\\.\\d+)?|a|an|one|two|three|four|five|six|half)\\s*('+UN+')?\\b\\s*(?:of\\s+)?(.+)$'));
+if(m){q=isNaN(m[1])?NUMW[m[1]]:+m[1];u=m[2]||'';name=m[3]}
+else{m=s.match(new RegExp('^(.+?)\\s*(?:x|×)?\\s*(\\d+(?:\\.\\d+)?)\\s*('+UN+')?$'));if(m){name=m[1];q=+m[2];u=m[3]||''}}
+return{q:q??1,u,name:name.trim()}}
+function findFood(name){let w=norm(name);if(!w.length)return null;const al=ALIAS[w.join(' ')];if(al)w=norm(al);let best=null,bl=99;
+for(const f of FOODS){const fw=norm(f.n);if(w.every(x=>fw.includes(x))&&fw.length<bl){best=f;bl=fw.length}}return best}
+function gramsFor(f,q,u){if(['g','gm','gms','gram','grams'].includes(u))return q;if(u=='kg')return q*1000;if(u=='ml')return q;if(['l','ltr','litre','liter'].includes(u))return q*1000;
+if(u=='tbsp'&&f.u!='tbsp')return q*15;if(u=='tsp'&&f.u!='tsp')return q*5;if(f.g)return q*f.g;return u?q*100:(q>=10?q:q*100)}
+async function offLookup(name){const r=await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_terms='+encodeURIComponent(name)+'&search_simple=1&action=process&json=1&page_size=5&fields=product_name,brands,nutriments');const j=await r.json();
+for(const p of j.products||[]){const n=p.nutriments||{};if(p.product_name&&n.proteins_100g!=null)return{n:(p.brands?p.brands.split(',')[0].trim()+' ':'')+p.product_name,c:n['energy-kcal_100g']??(n.energy_100g||0)/4.184,p:+n.proteins_100g,k:+(n.carbohydrates_100g||0)}}return null}
+async function addT(){const t=$('#ft').value.trim();if(!t)return toast('Write what you ate');$('#pv').textContent='Calculating...';$('#fb').disabled=true;
+let sm=null;try{sm=await claude.use('sample')}catch(e){}
+if(sm){try{const r=await sm.json(`The person ate: "${t}". Split it into separate food items, keeping the quantity they gave. Give the total nutrition for each item's quantity as accurately as possible (typical Indian values; for packaged brands use the brand's label values if you know them). Reply with JSON only: {"items":[{"name":"food with quantity","kcal":number,"protein":number,"carbs":number}]}`,{modelTier:'default'});
+const L=r.items||[];if(L.length){L.forEach(i=>day(cur).food.push({n:i.name,c:+i.kcal||0,p:+i.protein||0,k:+i.carbs||0}));save();return render()}}catch(e){}}
+const parts=t.split(/,|;|\+|&|\band\b|\bwith\b/i).map(x=>x.trim()).filter(Boolean),miss=[];let n=0;
+for(const p of parts){const{q,u,name}=parsePart(p);let f=findFood(name),src='';
+if(!f){try{f=await offLookup(name);src=', online'}catch(e){f=null}if(f&&!(WU.includes(u)||(!u&&q>=10)))f=null}
+if(!f){miss.push(p);continue}
+const m=gramsFor(f,q,u)/100;day(cur).food.push({n:p+' ('+f.n+src+')',c:f.c*m,p:f.p*m,k:f.k*m});n++}
+$('#fb').disabled=false;
+if(n){save();render();if(miss.length)toast('Not found: '+miss.join(', ')+'. Try with grams, e.g. 100 g '+miss[0].replace(/^[\d.\s]+/,''))}
+else{$('#pv').textContent='Not found. Try with grams, like "100 g paneer".';toast('Food not found')}}
+function delF(i){day(cur).food.splice(i,1);save();render()}
+
+function planBlock(k,len,title){const c=S[k],T=c.tasks,all=T.length*len,n=Object.keys(c.done).filter(x=>c.done[x]&&+x.split('-')[0]<T.length&&+x.split('-')[1]<len).length,p=all?Math.round(n/all*100):0,R=Array.from({length:len},(_,i)=>i);
+return `<div class="card"><h3>${title}: ${p}% done</h3>${bar(n,all)}<div class="mut">Started ${c.start}</div>${p==100?'<h3>🎉 Complete! Start a new one.</h3>':''}<div class="ov"><table><tr><th>Task</th>${R.map(i=>`<th>D${i+1}</th>`).join('')}</tr>${T.map((t,i)=>`<tr><td style="white-space:nowrap">${esc(t)}</td>${R.map(j=>`<td><input type="checkbox" aria-label="${esc(t)} day ${j+1}" ${c.done[i+'-'+j]?'checked':''} onchange="tick('${k}','${i}-${j}',this.checked)"></td>`).join('')}</tr>`).join('')}</table></div>
+<h3 style="margin-top:14px">Edit tasks (one per line)</h3><textarea id="t_${k}">${esc(T.join('\n'))}</textarea><div class="row" style="margin-top:8px"><button class="btn" onclick="saveT('${k}')">Save tasks</button><button class="btn g" onclick="newCh('${k}')">Start fresh</button></div></div>`}
+function rPlan(){$('#v-plan').innerHTML=planBlock('ch',7,'7-day challenge')+planBlock('mp',30,'Monthly plan')}
+function tick(k,x,v){S[k].done[x]=v;save();const o=[...document.querySelectorAll('#v-plan .ov')].map(e=>e.scrollLeft);rPlan();document.querySelectorAll('#v-plan .ov').forEach((e,i)=>e.scrollLeft=o[i])}
+function saveT(k){const t=$('#t_'+k).value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,10);if(!t.length)return toast('Add at least one task');S[k].tasks=t;save();rPlan()}
+function newCh(k){S[k].done={};S[k].start=dk(new Date());save();rPlan()}
+
+function rProg(){const w=lastDays(7),m=lastDays(30),a=lastDays(35),avg=Math.round(w.reduce((s,k)=>s+score(S.days[k]),0)/7),cons=Math.round(m.filter(k=>done(S.days[k])).length/30*100),sc=score(getD(dk(new Date())));
+$('#v-prog').innerHTML=`<div class="card grid2"><div class="st"><b>${sc}%</b><span class="mut">Today</span></div><div class="st"><b>${avg}%</b><span class="mut">7-day average</span></div><div class="st"><b>${cons}%</b><span class="mut">Consistency, last 30 days</span></div><div class="st"><b>${m.filter(k=>done(S.days[k])).length}</b><span class="mut">Streak days in 30</span></div></div>
+<div class="card"><h3>This week</h3><div class="wk">${w.map(k=>{const s=score(S.days[k]);return`<div><i style="height:${s}px" title="${s}%"></i>${new Date(k).toLocaleDateString('en',{weekday:'short',timeZone:'UTC'})}</div>`}).join('')}</div></div>
+<div class="card"><h3>Last 35 days</h3><div class="hm">${a.map(k=>{const s=score(S.days[k]);return`<i title="${k}: ${s}%" style="${s?`background:color-mix(in srgb,var(--acc) ${20+s*.8}%,var(--line))`:''}"></i>`}).join('')}</div><div class="mut" style="margin-top:6px">Brighter aqua means a stronger day.</div></div>`}
+
+function mstat(y,m){const now=new Date(),dim=new Date(y,m+1,0).getDate();let n=dim;if(y==now.getFullYear()&&m==now.getMonth())n=now.getDate();if(new Date(y,m,1)>now)n=0;let dn=0,sum=0,wo=0,wd=0,fc=0,fp=0,fd=0;
+for(let i=1;i<=n;i++){const d=S.days[y+'-'+pad(m+1)+'-'+pad(i)];if(!d)continue;sum+=score(d);if(done(d))dn++;wo+=woC(d);if(d.water>=S.goals.water)wd++;if(d.food.length){const t=tot(d);fc+=t.c;fp+=t.p;fd++}}
+return{n,dn,avg:n?Math.round(sum/n):0,wo,wd,cal:fd?Math.round(fc/fd):0,pro:fd?Math.round(fp/fd):0,pct:n?Math.round(dn/n*100):0}}
+const mb=p=>p>=80?['🥇','Gold']:p>=60?['🥈','Silver']:p>=40?['🥉','Bronze']:['🌱','Seedling'],yb=n=>n>=250?['🏆','Gold']:n>=150?['🥈','Silver']:n>=75?['🥉','Bronze']:['🌱','Seedling'];
+function rRep(){const[y,m]=rmon.split('-').map(Number),s=mstat(y,m-1),b=mb(s.pct),ms=Array.from({length:12},(_,i)=>mstat(ryr,i)),yd=ms.reduce((a,x)=>a+x.dn,0),yB=yb(yd);
+$('#v-rep').innerHTML=`<div class="card"><h3>Monthly report</h3><input type="month" value="${rmon}" onchange="rmon=this.value||rmon;rRep()"><div class="badge" title="${b[1]}">${b[0]}</div><div style="text-align:center"><b>${b[1]} badge</b><div class="mut">${s.dn} of ${s.n} days counted (${s.pct}%)</div></div>
+<div class="grid2" style="margin-top:12px"><div class="st"><b>${s.avg}%</b><span class="mut">Average score</span></div><div class="st"><b>${s.wo}</b><span class="mut">Workouts logged</span></div><div class="st"><b>${s.wd}</b><span class="mut">Days water goal met</span></div><div class="st"><b>${s.pro} g</b><span class="mut">Avg protein, ${s.cal} kcal</span></div></div><div class="mut">Gold needs 80%, Silver 60%, Bronze 40% of days counted.</div></div>
+<div class="card"><h3>Yearly report</h3><input type="number" value="${ryr}" min="2020" max="2100" onchange="ryr=+this.value||ryr;rRep()"><div class="badge" title="${yB[1]}">${yB[0]}</div><div style="text-align:center"><b>${yB[1]} year badge</b><div class="mut">${yd} streak days in ${ryr}</div></div>
+<div class="wk" style="margin-top:12px">${ms.map((x,i)=>`<div><i style="height:${x.dn/31*110}px" title="${x.dn} days"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div><div class="mut">Gold needs 250 days, Silver 150, Bronze 75.</div></div>`}
+
+const TABS=[['today','Today'],['wo','Workout'],['food','Food'],['plan','Plans'],['prog','Progress'],['rep','Reports']];
+function render(){$('#nav').innerHTML=TABS.map(t=>`<button class="${tab==t[0]?'on':''}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join('');
+TABS.forEach(t=>$('#v-'+t[0]).classList.toggle('on',tab==t[0]));({today:rToday,wo:rWo,food:rFood,plan:rPlan,prog:rProg,rep:rRep})[tab]()}
+render();
